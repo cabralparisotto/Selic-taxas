@@ -1,0 +1,100 @@
+bundle:
+  name: lakehouse-selic
+
+resources:
+  jobs:
+    pipeline_selic_brasil_europa:
+      name: pipeline_selic_brasil_europa
+      max_concurrent_runs: 1
+      performance_target: STANDARD
+      tags:
+        aidevkit_project: ai-dev-kit
+      parameters:
+        - name: ano
+          default: "2025"
+        - name: extrair
+          default: "sim"
+
+      tasks:
+        # ======================================================
+        # BRONZE: cada fonte possui landing, checkpoint e tabela
+        # próprios. As seis tarefas podem executar em paralelo.
+        # ======================================================
+        - task_key: bronze_selic_bcb
+          notebook_task:
+            notebook_path: ./bronze_ingestao.py
+            base_parameters:
+              fonte: selic_bcb
+              ano: "{{job.parameters.ano}}"
+              extrair: "{{job.parameters.extrair}}"
+
+        - task_key: bronze_ipca_bcb
+          notebook_task:
+            notebook_path: ./bronze_ingestao.py
+            base_parameters:
+              fonte: ipca_bcb
+              ano: "{{job.parameters.ano}}"
+              extrair: "{{job.parameters.extrair}}"
+
+        - task_key: bronze_juros_euro_ecb
+          notebook_task:
+            notebook_path: ./bronze_ingestao.py
+            base_parameters:
+              fonte: juros_euro_ecb
+              ano: "{{job.parameters.ano}}"
+              extrair: "{{job.parameters.extrair}}"
+
+        - task_key: bronze_inflacao_euro_eurostat
+          notebook_task:
+            notebook_path: ./bronze_ingestao.py
+            base_parameters:
+              fonte: inflacao_euro_eurostat
+              ano: "{{job.parameters.ano}}"
+              extrair: "{{job.parameters.extrair}}"
+
+        - task_key: bronze_cambio_eur_brl_ecb
+          notebook_task:
+            notebook_path: ./bronze_ingestao.py
+            base_parameters:
+              fonte: cambio_eur_brl_ecb
+              ano: "{{job.parameters.ano}}"
+              extrair: "{{job.parameters.extrair}}"
+
+        - task_key: bronze_risco_brasil_alemanha_worldbank
+          notebook_task:
+            notebook_path: ./bronze_ingestao.py
+            base_parameters:
+              fonte: risco_brasil_alemanha_worldbank
+              ano: "{{job.parameters.ano}}"
+              extrair: "{{job.parameters.extrair}}"
+
+        # ======================================================
+        # SILVER: normalização canônica das seis fontes.
+        # Executa somente depois que todas as cargas Bronze terminam.
+        # ======================================================
+        - task_key: silver_indicadores
+          depends_on:
+            - task_key: bronze_selic_bcb
+            - task_key: bronze_ipca_bcb
+            - task_key: bronze_juros_euro_ecb
+            - task_key: bronze_inflacao_euro_eurostat
+            - task_key: bronze_cambio_eur_brl_ecb
+            - task_key: bronze_risco_brasil_alemanha_worldbank
+          notebook_task:
+            notebook_path: ./03_silver.py
+            base_parameters:
+              fonte: todas
+
+        # ======================================================
+        # GOLD: cria as tabelas de perfil mensal e resumo anual.
+        # ======================================================
+        - task_key: gold_perfil_brasil_europa
+          depends_on:
+            - task_key: silver_indicadores
+          notebook_task:
+            notebook_path: ./04_gold.py
+
+targets:
+  dev:
+    mode: development
+    default: true
